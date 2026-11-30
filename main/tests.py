@@ -121,7 +121,7 @@ class ExperienceAPITest(APITestCase):
 
     def test_visitor_cannot_create(self):
         response = self.client.post(self.list_url, self.payload)
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(Experience.objects.count(), 1)
 
     def test_regular_user_cannot_create(self):
@@ -199,3 +199,22 @@ class ExperienceCSRFTest(APITestCase):
         client.login(username="owner", password="pass12345")
         response = client.patch(self.detail_url, {"title": "Tanpa CSRF"})
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class ExperienceTokenAuthenticationTest(APITestCase):
+    def test_public_read_and_token_protected_creation(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.authtoken.models import Token
+
+        owner = get_user_model().objects.create_superuser(
+            username="tokenowner", password="password"
+        )
+        token = Token.objects.create(user=owner)
+        url = reverse("api:experience-list")
+        self.assertEqual(self.client.get(url).status_code, 200)
+        payload = {"title": "Internship", "description": "Work", "category": "internship"}
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 401)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 201)
+        token.delete()
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 401)
